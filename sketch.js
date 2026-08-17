@@ -1,6 +1,7 @@
 let img = null; 
 let sliderNumLines, sliderThickness, sliderThreshold, sliderRandomShift, sliderGradCenter;
-let sliderRandomSkew; // ★ 랜덤 균일성(Skew) 슬라이더 추가
+let sliderRandomSkew; 
+let sliderExportScale; // ★ 고해상도 내보내기 배율 슬라이더
 let cpBg, cpTop, cpMid, cpBot; 
 let uploadBtn, saveBtn;
 
@@ -8,6 +9,9 @@ function setup() {
   let canvas = createCanvas(800, 800);
   canvas.parent('canvas-container'); 
   noStroke();
+  
+  // 컴퓨터 과부하를 막기 위해 슬라이더가 움직일 때만 다시 그리도록 설정
+  noLoop(); 
   
   let uiContainer = select('#ui-container');
 
@@ -23,54 +27,66 @@ function setup() {
   
   let divBg = createDiv('Background Color:').parent(uiContainer).class('color-row');
   cpBg = createColorPicker('#FFFFFF').parent(divBg);
+  cpBg.input(redraw); // 색상 변경 시 즉시 새로고침
 
   let divTop = createDiv('Gradient Top:').parent(uiContainer).class('color-row');
   cpTop = createColorPicker('#000000').parent(divTop);
+  cpTop.input(redraw);
 
   let divMid = createDiv('Gradient Center:').parent(uiContainer).class('color-row');
   cpMid = createColorPicker('#FFFFFF').parent(divMid);
+  cpMid.input(redraw);
 
   let divBot = createDiv('Gradient Bottom:').parent(uiContainer).class('color-row');
   cpBot = createColorPicker('#000000').parent(divBot);
+  cpBot.input(redraw);
 
   createDiv('<hr style="border:0; border-top:1px solid #eee; margin:10px 0;">').parent(uiContainer);
   
-  // 3. 슬라이더 설정
+  // 3. 렌더링 설정 슬라이더
   createDiv('<b>3. Adjust Settings</b>').parent(uiContainer).class('label');
 
-  createDiv('Number of Lines').parent(uiContainer).class('label');
-  sliderNumLines = createSlider(10, 200, 80, 1).parent(uiContainer);
-  
-  createDiv('Line Thickness').parent(uiContainer).class('label');
-  sliderThickness = createSlider(0.1, 1.0, 0.4, 0.05).parent(uiContainer);
-  
-  createDiv('Brightness Threshold').parent(uiContainer).class('label');
-  sliderThreshold = createSlider(0, 255, 128, 1).parent(uiContainer);
-  
-  createDiv('Random Vertical Shift').parent(uiContainer).class('label');
-  sliderRandomShift = createSlider(0, 100, 40, 1).parent(uiContainer);
-
-  createDiv('Center Randomness').parent(uiContainer).class('label');
-  sliderGradCenter = createSlider(0.0, 1.0, 0.5, 0.05).parent(uiContainer);
-
-  // ★ 랜덤 균일성 조절 슬라이더 (1.0 = 완전 랜덤 균일, 높은 값 = 차분함+가끔 튐)
-  createDiv('Random Uniformity (Skew)').parent(uiContainer).class('label');
-  sliderRandomSkew = createSlider(0.2, 5.0, 1.0, 0.1).parent(uiContainer);
+  sliderNumLines = createSliderWithLabel('Number of Lines', 10, 200, 80, 1, uiContainer);
+  sliderThickness = createSliderWithLabel('Line Thickness', 0.1, 1.0, 0.4, 0.05, uiContainer);
+  sliderThreshold = createSliderWithLabel('Brightness Threshold', 0, 255, 128, 1, uiContainer);
+  sliderRandomShift = createSliderWithLabel('Random Vertical Shift', 0, 100, 40, 1, uiContainer);
+  sliderGradCenter = createSliderWithLabel('Center Randomness', 0.0, 1.0, 0.5, 0.05, uiContainer);
+  sliderRandomSkew = createSliderWithLabel('Random Uniformity (Skew)', 0.2, 5.0, 1.0, 0.1, uiContainer);
 
   createDiv('<hr style="border:0; border-top:1px solid #eee; margin:10px 0;">').parent(uiContainer);
 
-  // 4. PNG 내보내기
-  createDiv('<b>4. Export</b>').parent(uiContainer).class('label');
-  saveBtn = createButton('Save as PNG');
+  // 4. 고해상도 내보내기 설정
+  createDiv('<b>4. Export Options</b>').parent(uiContainer).class('label');
+  
+  // 1x(웹용) ~ 4x(초고화질 인쇄용) 배율 조절
+  sliderExportScale = createSliderWithLabel('Resolution Scale (1x - 4x)', 1, 4, 2, 1, uiContainer);
+  sliderExportScale.input(() => {
+    // 픽셀 밀도를 조절하여 캔버스 해상도를 뻥튀기함
+    pixelDensity(sliderExportScale.value());
+    redraw();
+  });
+
+  saveBtn = createButton('Save as High-Res PNG');
   saveBtn.parent(uiContainer);
   saveBtn.mousePressed(saveImage);
+  
+  // 초기 픽셀 밀도 세팅 (기본 2배수)
+  pixelDensity(sliderExportScale.value());
 }
 
-// 📌 캔버스 자동 리사이징 업로드
+// 📌 슬라이더 생성 및 자동 새로고침(redraw) 연결 도우미 함수
+function createSliderWithLabel(labelText, min, max, val, step, parentEl) {
+  createDiv(labelText).parent(parentEl).class('label');
+  let sld = createSlider(min, max, val, step).parent(parentEl);
+  sld.input(redraw); 
+  return sld;
+}
+
+// 📌 이미지 업로드
 function handleImageUpload(file) {
   if (file.type === 'image') {
     loadImage(file.data, (loadedImg) => {
-      let maxDim = 800; 
+      let maxDim = 800; // 화면 표시용 기준 크기
       if (loadedImg.width > loadedImg.height) {
         loadedImg.resize(maxDim, 0); 
       } else {
@@ -79,30 +95,31 @@ function handleImageUpload(file) {
       resizeCanvas(loadedImg.width, loadedImg.height);
       
       img = loadedImg;
-      img.loadPixels();          
+      img.loadPixels();
+      redraw(); // 이미지 업로드 완료 시 화면 그리기
     });
   } else {
     alert('Please upload a valid image file (JPG, PNG).');
   }
 }
 
+// 📌 이미지 저장
 function saveImage() {
   if (img) {
-    saveCanvas('Logo_Visualizer', 'png');
+    saveCanvas('Logo_Visualizer_HighRes', 'png');
   } else {
     alert('Please upload an image first!');
   }
 }
 
-// 📌 랜덤 값을 왜곡(Skew)시키는 커스텀 함수
+// 📌 랜덤 왜곡 함수
 function getSkewedRandom(maxRange, skewFactor) {
-  // 0.0 ~ 1.0 사이의 랜덤 값에 제곱(pow)을 적용하여 확률을 왜곡시킴
   let r = pow(random(1.0), skewFactor);
-  // 50% 확률로 양수 또는 음수로 방향 설정
   let sign = random(1.0) < 0.5 ? 1 : -1;
   return r * maxRange * sign;
 }
 
+// 📌 메인 렌더링
 function draw() {
   background(cpBg.value());
   
@@ -119,7 +136,7 @@ function draw() {
   let thresholdValue = sliderThreshold.value();
   let randomShiftRange = sliderRandomShift.value();
   let gradCenterRandom = sliderGradCenter.value();
-  let randomSkew = sliderRandomSkew.value(); // ★ 슬라이더 값 읽어오기
+  let randomSkew = sliderRandomSkew.value(); 
   
   let cTop = color(cpTop.value());
   let cMid = color(cpMid.value());
@@ -129,7 +146,9 @@ function draw() {
   
   let stepX = width / numLines;
   let rectWidth = stepX * lineThicknessRatio;
-  let stepY = 2;
+  
+  // ★ 그래디언트 끊김 현상 해결: 2칸씩 칠하던 것을 1칸 단위로 촘촘하게 칠함
+  let stepY = 1; 
 
   for (let i = 0; i < numLines; i++) {
     let x = Math.floor(i * stepX); 
@@ -158,7 +177,6 @@ function draw() {
         let endY = y - 1;
         let segmentLength = endY - startY + 1;
         
-        // ★ 기본 random() 대신 왜곡이 적용된 getSkewedRandom() 사용 ★
         let randomOffset = getSkewedRandom(randomShiftRange, randomSkew);
         let randomRatio = getSkewedRandom(gradCenterRandom / 2, randomSkew);
         
@@ -185,7 +203,9 @@ function draw() {
           }
           
           fill(interColor);
-          rect(i * stepX + offsetX, sy + randomOffset, rectWidth, stepY + 1);
+          
+          // stepY가 1이 되었으므로, 빈틈 방지를 위해 1.5픽셀 두께로 겹쳐 칠함 (더욱 부드러워짐)
+          rect(i * stepX + offsetX, sy + randomOffset, rectWidth, 1.5);
         }
         
         startY = -1;
